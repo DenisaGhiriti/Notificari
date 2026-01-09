@@ -1,0 +1,21 @@
+{
+  "name": "notificari",
+  "version": "1.0.0",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "description": "",
+  "dependencies": {
+    "@socket.io/redis-adapter": "^8.3.0",
+    "express": "^5.1.0",
+    "kafkajs": "^2.2.4",
+    "mysql2": "^3.15.3",
+    "redis": "^5.10.0",
+    "rss-parser": "^3.13.0",
+    "socket.io": "^4.8.1"
+  }
+}

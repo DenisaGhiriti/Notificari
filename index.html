@@ -1,0 +1,586 @@
+<!DOCTYPE html>
+<html lang="ro">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Notificări în timp real</title>
+
+  <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
+
+  <style>
+    :root{
+      --card: rgba(255,255,255,.08);
+      --border: rgba(255,255,255,.14);
+      --text: rgba(255,255,255,.92);
+      --muted: rgba(255,255,255,.68);
+      --shadow: 0 18px 60px rgba(0,0,0,.45);
+      --radius: 18px;
+
+      --green: #2ecc71;
+      --red: #ff5c5c;
+      --blue: #4aa3ff;
+      --teal: #39d0c2;
+      --yellow: #ffd166;
+    }
+
+    *{ box-sizing:border-box; }
+    body{
+      margin:0;
+      font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial;
+      color: var(--text);
+      background:
+        radial-gradient(900px 500px at 15% 10%, rgba(74,163,255,.22), transparent 60%),
+        radial-gradient(900px 500px at 80% 0%, rgba(57,208,194,.18), transparent 60%),
+        radial-gradient(1000px 600px at 50% 90%, rgba(255,209,102,.12), transparent 60%),
+        linear-gradient(180deg, #070c16, #0b1220 60%, #060b14);
+      min-height:100vh;
+      padding: 28px;
+    }
+
+    .container{ max-width: 1120px; margin: 0 auto; }
+
+    header{
+      display:flex; gap: 14px; align-items:center; justify-content:space-between;
+      margin-bottom: 18px;
+    }
+    .brand{ display:flex; gap: 12px; align-items:center; }
+    .logo{
+      width: 42px; height: 42px; border-radius: 14px;
+      background: linear-gradient(135deg, rgba(74,163,255,.9), rgba(57,208,194,.85));
+      box-shadow: var(--shadow);
+      position: relative; overflow:hidden;
+    }
+    .logo:after{
+      content:""; position:absolute; inset:-40%;
+      background: radial-gradient(circle at 30% 30%, rgba(255,255,255,.45), transparent 55%);
+      transform: rotate(15deg);
+    }
+    .brand h1{ font-size: 18px; margin: 0; }
+    .brand p{ margin:0; font-size: 13px; color: var(--muted); }
+
+    .status-pill{
+      display:flex; align-items:center; gap:10px;
+      padding: 10px 14px;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      background: rgba(255,255,255,.06);
+      backdrop-filter: blur(10px);
+      box-shadow: 0 12px 40px rgba(0,0,0,.22);
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .dot{ width:10px; height:10px; border-radius: 999px; background: rgba(255,255,255,.2); }
+    .dot.connected{ background: var(--green); box-shadow: 0 0 0 6px rgba(46,204,113,.12); }
+    .dot.disconnected{ background: var(--red); box-shadow: 0 0 0 6px rgba(255,92,92,.12); }
+
+    .grid{ display:grid; grid-template-columns: 1fr; gap: 18px; }
+    @media(min-width: 980px){ .grid{ grid-template-columns: 380px 1fr; } }
+
+    .card{
+      border: 1px solid var(--border);
+      background: var(--card);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      backdrop-filter: blur(12px);
+      overflow:hidden;
+    }
+    .card .head{
+      padding: 16px 16px 12px 16px;
+      border-bottom: 1px solid rgba(255,255,255,.10);
+      display:flex; align-items:center; justify-content:space-between; gap: 10px;
+    }
+    .card .head h2{ margin:0; font-size: 14px; }
+    .card .body{ padding: 16px; }
+
+    .field{ display:flex; flex-direction:column; gap: 6px; margin-bottom: 12px; }
+    label{ font-size: 12px; color: var(--muted); }
+    input{
+      border-radius: 12px;
+      border: 1px solid rgba(255,255,255,.14);
+      background: rgba(0,0,0,.20);
+      color: var(--text);
+      padding: 11px 12px;
+      outline: none;
+    }
+
+    .row{ display:flex; gap: 10px; flex-wrap: wrap; }
+
+    .btn{
+      border: 1px solid rgba(255,255,255,.14);
+      background: rgba(255,255,255,.08);
+      color: var(--text);
+      padding: 10px 12px;
+      border-radius: 12px;
+      cursor:pointer;
+      font-size: 13px;
+      font-weight: 600;
+    }
+    .btn.primary{
+      background: linear-gradient(135deg, rgba(74,163,255,.95), rgba(57,208,194,.9));
+      border-color: transparent;
+    }
+    .btn.danger{ background: rgba(255,92,92,.14); border-color: rgba(255,92,92,.22); }
+
+    .pill{
+      font-size: 12px;
+      padding: 6px 10px;
+      border-radius: 999px;
+      border: 1px solid rgba(255,255,255,.12);
+      background: rgba(255,255,255,.06);
+      color: var(--muted);
+    }
+
+    .divider{ height: 1px; background: rgba(255,255,255,.12); margin: 14px 0; }
+
+    .user-badge{
+      display:flex; align-items:center; justify-content:space-between; gap: 10px;
+      padding: 10px 12px;
+      border-radius: 14px;
+      border: 1px solid rgba(255,255,255,.12);
+      background: rgba(255,255,255,.06);
+      margin-bottom: 12px;
+    }
+
+    .chips{ display:flex; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
+    .chip{
+      flex: 1 1 140px; min-width: 140px;
+      padding: 10px 10px;
+      border-radius: 14px;
+      border: 1px solid rgba(255,255,255,.12);
+      background: rgba(255,255,255,.06);
+      display:flex; justify-content:space-between; align-items:center; gap: 10px;
+    }
+    .chip .left{ display:flex; flex-direction:column; gap: 3px; }
+    .chip .name{ font-size: 13px; font-weight: 700; }
+    .chip .state{ font-size: 12px; color: var(--muted); }
+
+    .switch{
+      width: 46px; height: 26px;
+      border-radius: 999px;
+      border: 1px solid rgba(255,255,255,.14);
+      background: rgba(0,0,0,.18);
+      position: relative;
+      cursor:pointer;
+      flex: 0 0 auto;
+    }
+    .knob{
+      width: 22px; height: 22px; border-radius: 999px;
+      background: rgba(255,255,255,.92);
+      position:absolute; top: 1px; left: 1px;
+      transition: left .18s ease, background .18s ease;
+    }
+    .switch.on{ background: rgba(46,204,113,.18); border-color: rgba(46,204,113,.24); }
+    .switch.on .knob{ left: 23px; background: rgba(46,204,113,.95); }
+
+    .toolbar{ display:flex; align-items:center; gap: 10px; flex-wrap: wrap; justify-content: space-between; }
+
+    .list{ list-style:none; padding: 0; margin: 0; display:flex; flex-direction:column; gap: 10px; }
+
+    .item{
+      border-radius: 16px;
+      border: 1px solid rgba(255,255,255,.12);
+      background: rgba(255,255,255,.06);
+      padding: 12px 12px;
+      display:flex; flex-direction:column; gap: 6px;
+      position: relative; overflow:hidden;
+    }
+    .item:before{ content:""; position:absolute; left:0; top:0; bottom:0; width: 5px; background: rgba(255,255,255,.18); }
+    .item.channel-stiri:before{ background: var(--red); }
+    .item.channel-sport:before{ background: var(--green); }
+    .item.channel-tehnologie:before{ background: var(--teal); }
+    .item.channel-vreme:before{ background: var(--blue); }
+
+    .meta{ display:flex; gap: 10px; align-items:center; flex-wrap: wrap; color: var(--muted); font-size: 12px; }
+    .tag{
+      font-size: 11px;
+      padding: 3px 8px;
+      border-radius: 999px;
+      border: 1px solid rgba(255,255,255,.12);
+      background: rgba(0,0,0,.18);
+      color: rgba(255,255,255,.80);
+    }
+    .tag.historical{ border-color: rgba(255,209,102,.35); background: rgba(255,209,102,.12); }
+    .tag.live{ border-color: rgba(46,204,113,.35); background: rgba(46,204,113,.12); }
+
+    .title a{ color: rgba(255,255,255,.92); text-decoration: none; }
+    .title a:hover{ text-decoration: underline; }
+    .content{ color: rgba(255,255,255,.78); font-size: 13px; line-height: 1.35; margin: 0; }
+
+    .toast-wrap{
+      position: fixed; right: 18px; bottom: 18px;
+      display:flex; flex-direction:column; gap: 10px; z-index: 9999;
+    }
+    .toast{
+      border: 1px solid rgba(255,255,255,.14);
+      background: rgba(15,20,35,.86);
+      backdrop-filter: blur(10px);
+      border-radius: 14px;
+      box-shadow: var(--shadow);
+      padding: 10px 12px;
+      max-width: 360px;
+      font-size: 13px;
+      color: rgba(255,255,255,.9);
+    }
+
+    .hidden{ display:none !important; }
+  </style>
+</head>
+
+<body>
+  <div class="container">
+    <header>
+      <div class="brand">
+        <div class="logo"></div>
+        <div>
+          <h1>🔔 Notificări în timp real</h1>
+          <p>Kafka + RSS + Socket.IO • UI modern</p>
+        </div>
+      </div>
+
+      <div class="status-pill">
+        <div id="dot" class="dot disconnected"></div>
+        <div>
+          <div id="statusText">Deconectat</div>
+          <div id="statusSub" style="color: var(--muted); font-size: 13px;">Autentifică-te pentru a conecta Socket.IO</div>
+        </div>
+      </div>
+    </header>
+
+    <div class="grid">
+      <section id="authCard" class="card">
+        <div class="head">
+          <h2>Autentificare</h2>
+          <span class="pill">/login /register</span>
+        </div>
+        <div class="body">
+          <div class="field">
+            <label for="username">Username</label>
+            <input id="username" type="text" placeholder="ex: user101"/>
+          </div>
+          <div class="field">
+            <label for="password">Parolă</label>
+            <input id="password" type="password" placeholder="ex: parola101"/>
+          </div>
+
+          <div class="row">
+            <button class="btn primary" id="btnLogin">Autentificare</button>
+            <button class="btn" id="btnRegister">Creare cont</button>
+          </div>
+        </div>
+      </section>
+
+      <section id="dashCard" class="card hidden">
+        <div class="head">
+          <h2>Dashboard</h2>
+          <div class="toolbar">
+            <div class="row">
+              <span class="pill" id="mePill">User: -</span>
+              <span class="pill" id="refreshPill">Auto-refresh</span>
+            </div>
+            <div class="row">
+              <button class="btn" id="btnManualRefresh">Refresh acum</button>
+              <button class="btn danger" id="btnLogout">Logout</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="body">
+          <div class="user-badge">
+            <div>
+              <strong id="meStrong">Conectat ca: -</strong><br/>
+              <span style="color: var(--muted); font-size: 12px;">Abonează-te ca să vezi istoricul + live.</span>
+            </div>
+            <span class="pill" id="countPill">0 afișate</span>
+          </div>
+
+          <div class="chips">
+            <div class="chip">
+              <div class="left">
+                <div class="name">📰 Știri</div>
+                <div class="state" id="stiriState">Dezabonat</div>
+              </div>
+              <div class="switch" id="swStiri"><div class="knob"></div></div>
+            </div>
+
+            <div class="chip">
+              <div class="left">
+                <div class="name">🏟️ Sport</div>
+                <div class="state" id="sportState">Dezabonat</div>
+              </div>
+              <div class="switch" id="swSport"><div class="knob"></div></div>
+            </div>
+
+            <div class="chip">
+              <div class="left">
+                <div class="name">💻 Tehnologie</div>
+                <div class="state" id="techState">Dezabonat</div>
+              </div>
+              <div class="switch" id="swTech"><div class="knob"></div></div>
+            </div>
+
+            <div class="chip">
+              <div class="left">
+                <div class="name">🌦️ Vreme</div>
+                <div class="state" id="vremeState">Dezabonat</div>
+              </div>
+              <div class="switch" id="swVreme"><div class="knob"></div></div>
+            </div>
+          </div>
+
+          <div class="divider"></div>
+
+          <div class="toolbar" style="margin-bottom: 10px;">
+            <div class="row">
+              <span class="pill">Notificări</span>
+              <span class="pill" id="lastUpdate">Ultimul update: -</span>
+            </div>
+          </div>
+
+          <ul id="list" class="list"></ul>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <div class="toast-wrap" id="toasts"></div>
+
+  <script>
+    const API_BASE = "http://localhost:3000";
+    const SOCKET_URL = "http://localhost:3000";
+    const AUTO_REFRESH_MS = 5000;
+    const MAX_ITEMS = 30;
+
+    let currentUserId = null;
+    let subscribedTopics = new Set();
+    let autoTimer = null;
+    let knownKeys = new Set();
+
+    const socket = io(SOCKET_URL, { autoConnect: false });
+
+    const $ = (id) => document.getElementById(id);
+    const show = (id) => $(id).classList.remove("hidden");
+    const hide = (id) => $(id).classList.add("hidden");
+
+    function toast(msg, ms = 2500){
+      const wrap = $("toasts");
+      const el = document.createElement("div");
+      el.className = "toast";
+      el.textContent = msg;
+      wrap.appendChild(el);
+      setTimeout(() => el.remove(), ms);
+    }
+
+    function setStatus(connected, detail){
+      $("dot").classList.toggle("connected", connected);
+      $("dot").classList.toggle("disconnected", !connected);
+      $("statusText").textContent = connected ? "Conectat" : "Deconectat";
+      $("statusSub").textContent = detail || (connected ? "Socket.IO activ" : "Autentifică-te pentru a conecta Socket.IO");
+    }
+
+    function nowTime(){ return new Date().toLocaleTimeString(); }
+
+    function makeKey(n){
+      return `${(n.topic||"")}|||${(n.title||"").trim()}|||${(n.link||"").trim()}`;
+    }
+
+    function normalizeChannel(ch){ return (ch || "").toLowerCase(); }
+
+    function createItem(n, tag){
+      const li = document.createElement("li");
+      li.className = `item channel-${normalizeChannel(n.channel)}`;
+      li.dataset.topic = n.topic || "";
+
+      const short = (n.content || "").toString().slice(0, 220) + ((n.content || "").length > 220 ? "…" : "");
+
+      li.innerHTML = `
+        <div class="meta">
+          <span class="tag ${tag === "LIVE" ? "live" : "historical"}">${tag}</span>
+          <span class="tag">${n.topic || "-"}</span>
+          <span>🕒 ${n.timestamp || "-"}</span>
+        </div>
+        <div class="title"><a href="${n.link || "#"}" target="_blank" rel="noopener noreferrer">${n.title || "Fără titlu"}</a></div>
+        <p class="content">${short}</p>
+      `;
+      return li;
+    }
+
+    function prependNotification(n, tag){
+      const key = makeKey(n);
+      if (knownKeys.has(key)) return;
+      knownKeys.add(key);
+
+      const list = $("list");
+      list.prepend(createItem(n, tag));
+
+      while (list.children.length > MAX_ITEMS) list.lastElementChild?.remove();
+      $("countPill").textContent = `${list.children.length} afișate`;
+    }
+
+    function clearAll(){
+      $("list").innerHTML = "";
+      knownKeys.clear();
+      $("countPill").textContent = "0 afișate";
+    }
+
+    function removeTopicFromUI(topic){
+      const list = $("list");
+      [...list.children].forEach(li => {
+        if (li.dataset.topic === topic) li.remove();
+      });
+      $("countPill").textContent = `${list.children.length} afișate`;
+    }
+
+    async function auth(action){
+      const username = $("username").value.trim();
+      const password = $("password").value.trim();
+      if (!username || !password) return toast("Completează username și parolă.");
+
+      const res = await fetch(`${API_BASE}/${action}`, {
+        method: "POST",
+        headers: {"Content-Type":"application/json"},
+        body: JSON.stringify({ username, password })
+      });
+
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) return toast(data.message || "Eroare autentificare.");
+
+      currentUserId = data.userId;
+      toast(`Bun venit: ${currentUserId}`);
+
+      hide("authCard");
+      show("dashCard");
+      $("mePill").textContent = `User: ${currentUserId}`;
+      $("meStrong").textContent = `Conectat ca: ${currentUserId}`;
+
+      connectSocket(currentUserId);
+    }
+
+    function connectSocket(userId){
+      if (socket.connected) socket.disconnect();
+      socket.auth = { userId };
+      socket.connect();
+      clearAll();
+      startAutoRefresh();
+    }
+
+    function disconnectAll(){
+      stopAutoRefresh();
+      socket.disconnect();
+      currentUserId = null;
+      subscribedTopics = new Set();
+      renderSwitches();
+      clearAll();
+      show("authCard");
+      hide("dashCard");
+      setStatus(false);
+    }
+
+    function startAutoRefresh(){
+      stopAutoRefresh();
+      refreshAll();
+      autoTimer = setInterval(refreshAll, AUTO_REFRESH_MS);
+      $("refreshPill").textContent = `Auto-refresh: ${AUTO_REFRESH_MS/1000}s`;
+    }
+
+    function stopAutoRefresh(){
+      if (autoTimer) clearInterval(autoTimer);
+      autoTimer = null;
+    }
+
+    function refreshAll(){
+      if (!socket.connected || !currentUserId) return;
+
+      socket.emit("requestSubscriptionStatus");
+
+      // cere istoric doar pentru topicurile abonate
+      subscribedTopics.forEach(topic => {
+        socket.emit("requestHistoricalNotifications", { topic });
+      });
+
+      $("lastUpdate").textContent = `Ultimul update: ${nowTime()}`;
+    }
+
+    function manageSubscription(topic, action){
+      socket.emit("manageSubscription", { userId: currentUserId, topic, action });
+    }
+
+    function wireSwitch(swId, topic){
+      $(swId).addEventListener("click", () => {
+        const on = subscribedTopics.has(topic);
+        manageSubscription(topic, on ? "unsubscribe" : "subscribe");
+      });
+    }
+
+    function renderSwitches(){
+      const map = {
+        "topic-stiri": ["swStiri", "stiriState"],
+        "topic-sport": ["swSport", "sportState"],
+        "topic-tehnologie": ["swTech", "techState"],
+        "topic-vreme": ["swVreme", "vremeState"]
+      };
+
+      Object.entries(map).forEach(([topic, [sw, state]]) => {
+        const on = subscribedTopics.has(topic);
+        $(sw).classList.toggle("on", on);
+        $(state).textContent = on ? "Abonat" : "Dezabonat";
+      });
+    }
+
+    // === Socket events ===
+    socket.on("connect", () => {
+      setStatus(true, `Socket.IO conectat • ${currentUserId}`);
+      refreshAll();
+    });
+
+    socket.on("disconnect", () => setStatus(false, "Socket.IO deconectat"));
+
+    socket.on("currentSubscriptionStatus", (data) => {
+      const topics = Array.isArray(data.topics) ? data.topics : [];
+      subscribedTopics = new Set(topics);
+      renderSwitches();
+    });
+
+    socket.on("subscriptionStatus", (data) => {
+      if (!data?.success) return toast(data?.message || "Eroare abonament.");
+
+      toast(data.message || "OK");
+
+      if (data.action === "unsubscribe" && data.topic) {
+        // scoate din UI notificările acelui canal (UX bun)
+        removeTopicFromUI(data.topic);
+      }
+
+      // refresh status (și istoricul pe topicuri)
+      refreshAll();
+    });
+
+    // istoric topic
+    socket.on("historicalNotifications", (payload) => {
+      const items = payload?.items || [];
+      items.forEach(n => prependNotification(n, "ISTORIC"));
+    });
+
+    // live
+    socket.on("newNotification", (n) => {
+      // afișează live doar dacă user e abonat la topic
+      if (n?.topic && !subscribedTopics.has(n.topic)) return;
+      prependNotification(n, "LIVE");
+      toast(`Nou: ${n.topic} • ${(n.title || "").slice(0, 40)}…`, 1600);
+    });
+
+    // === UI wiring ===
+    $("btnLogin").addEventListener("click", () => auth("login"));
+    $("btnRegister").addEventListener("click", () => auth("register"));
+    $("btnLogout").addEventListener("click", disconnectAll);
+    $("btnManualRefresh").addEventListener("click", () => { toast("Refresh…"); refreshAll(); });
+
+    wireSwitch("swStiri", "topic-stiri");
+    wireSwitch("swSport", "topic-sport");
+    wireSwitch("swTech", "topic-tehnologie");
+    wireSwitch("swVreme", "topic-vreme");
+
+    setStatus(false);
+    renderSwitches();
+  </script>
+</body>
+</html>

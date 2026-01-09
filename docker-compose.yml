@@ -1,0 +1,80 @@
+version: '3.8'
+
+services:
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.4.0
+    hostname: zookeeper
+    container_name: zookeeper
+    ports:
+      - "2181:2181"
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+
+  kafka:
+    image: confluentinc/cp-kafka:7.4.0
+    hostname: kafka
+    container_name: kafka
+    ports:
+      # Port pentru acces extern (folosit de clientul HTML și de producător/consumator RULAT PE GAZDĂ)
+      - "9092:9092"
+      # Port intern pentru comunicarea inter-container (cel folosit de noile servicii)
+      - "29092:29092" 
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      # IMPORTANT: Adresă internă pentru containere, Adresă externă pentru gazdă
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:29092,PLAINTEXT_HOST://localhost:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+    depends_on:
+      - zookeeper
+  
+  # NOU: Serviciul de Livrare (Consumatorul)
+  consumer-service:
+    build: . # Folosește Dockerfile-ul creat la Pasul 1
+    container_name: consumer-service
+    ports:
+      - "3000:3000" # Mapează portul Socket.IO la mașina gazdă
+    environment:
+      # Setează variabilă pentru adresa Kafka internă, pentru a o folosi în codul JS
+      KAFKA_BROKER: kafka:29092 
+    command: ["node", "consumer.js"]
+    depends_on:
+      - kafka
+      # Adaugă Serviciul de baze de date (dacă vrei să folosești MySQL/Redis mai târziu)
+      # - mysql_db 
+      # - redis_cache
+
+  # NOU: Serviciul de Postare (Producătorul)
+  producer-service:
+    build: . # Folosește același Dockerfile
+    container_name: producer-service
+    environment:
+      KAFKA_BROKER: kafka:29092
+    command: ["node", "producer.js"]
+    depends_on:
+      - kafka
+
+  # Serviciile MySQL și Redis (Opționale pentru funcționalitatea de bază)
+  mysql:
+    image: mysql:8.0
+    container_name: mysql_db
+    ports:
+      - "3306:3306"
+    environment:
+      MYSQL_ROOT_PASSWORD: root_password
+      MYSQL_DATABASE: notificari_db
+    volumes:
+      - mysql_data:/var/lib/mysql
+      # 💡 ADĂUGAREA CRITICĂ: Mapează fisierul local init.sql in directorul de initializare al containerului
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql
+
+  redis:
+    image: redis:7.0-alpine
+    container_name: redis_cache
+    ports:
+      - "6379:6379"
+
+volumes:
+  mysql_data:

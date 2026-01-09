@@ -1,0 +1,11 @@
+# Exclude directorul cu dependențe
+node_modules
+
+# Exclude fișierele de log/cache
+npm-debug.log
+.git
+.gitignore
+
+# Exclude directorul de Docker (dacă ar fi fost creat în rădăcină)
+docker-compose.yml
+Dockerfile
